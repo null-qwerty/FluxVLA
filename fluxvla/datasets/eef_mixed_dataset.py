@@ -86,6 +86,15 @@ class EEFMixedDataset:
         if len(statistics) != len(self.datasets):
             raise ValueError('statistics must match the number of datasets.')
         self._statistics = statistics
+        # train.py persists dataset.dataset_statistics into the run directory and
+        # the eval runner reads it back (two levels above the checkpoint), so a
+        # wrapper must expose the blob it feeds its sources.
+        merged = {}
+        for blob in statistics:
+            if blob:
+                merged.update(blob)
+        if merged:
+            self.dataset_statistics = merged
         self._wants_statistics = [
             'dataset_statistics' in inspect.signature(
                 dataset.__getitem__).parameters for dataset in self.datasets
