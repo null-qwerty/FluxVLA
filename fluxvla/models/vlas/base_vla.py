@@ -35,6 +35,27 @@ overwatch = initialize_overwatch(__name__)
 
 
 # === Abstract Base Class for arbitrary Vision-Language Models ===
+def copy_overlapping_block(param: torch.nn.Parameter,
+                           tensor: torch.Tensor) -> tuple:
+    """Copy the overlapping leading block of ``tensor`` into ``param``.
+
+    Used when a model layer is wider than its pretrained counterpart, e.g. the
+    PI0.5 action projections widened from 32 to 52/64 for a new action space.
+    The remaining rows/columns keep the model initialization.
+
+    Returns the shape that was actually copied.
+    """
+    if param.dim() != tensor.dim():
+        raise ValueError(
+            f'Rank mismatch: param={list(param.size())} '
+            f'tensor={list(tensor.size())}')
+    overlap = tuple(min(p, t) for p, t in zip(param.size(), tensor.size()))
+    slices = tuple(slice(0, size) for size in overlap)
+    with torch.no_grad():
+        param[slices].copy_(tensor[slices])
+    return overlap
+
+
 class BaseVLA(nn.Module, GenerationMixin, ABC):
 
     def __init__(self,
@@ -55,6 +76,7 @@ class BaseVLA(nn.Module, GenerationMixin, ABC):
                  pretrained_name_or_path: str = None,
                  name_mapping: Dict = None,
                  strict_mapping: bool = False,
+                 pretrained_partial_copy: bool = False,
                  pretrained_skip_prefixes: Optional[List[str]] = None) -> None:
         super().__init__()
         if vision_backbone is not None:
@@ -93,6 +115,10 @@ class BaseVLA(nn.Module, GenerationMixin, ABC):
         self.pretrained_name_or_path = pretrained_name_or_path
         self.name_mapping = name_mapping
         self.strict_mapping = strict_mapping
+        # Copy the overlapping block when the model parameter is wider than the
+        # checkpoint tensor (e.g. PI0.5's 32-wide action projections widened to
+        # 52/64 for HandsOn). New rows/columns keep their initialization.
+        self.pretrained_partial_copy = pretrained_partial_copy
         self.pretrained_skip_prefixes = tuple(pretrained_skip_prefixes or [])
         if any(not isinstance(prefix, str) or not prefix
                for prefix in self.pretrained_skip_prefixes):
@@ -616,6 +642,17 @@ class BaseVLA(nn.Module, GenerationMixin, ABC):
                             ) == pretrained_weights[mapped_name].size():
                                 param.copy_(pretrained_weights[mapped_name].to(
                                     param.dtype))
+                            elif self.pretrained_partial_copy:
+                                copied = copy_overlapping_block(
+                                    param,
+                                    pretrained_weights[mapped_name].to(
+                                        param.dtype))
+                                overwatch.info(
+                                    f"[*] Partial copy for '{name}': "
+                                    f'model={list(param.size())} vs '
+                                    f"ckpt '{mapped_name}'="
+                                    f'{list(pretrained_weights[mapped_name].size())}'  # noqa: E501
+                                    f' -> copied {list(copied)}')
                             else:
                                 overwatch.info(
                                     f"[*] Size mismatch for '{name}': "

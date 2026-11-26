@@ -343,9 +343,22 @@ def parse_args():
     return args, unknown
 
 
+def _load_config(config_path):
+    """Load an MMEngine config, tolerating the lazy-import parser conflict."""
+    try:
+        return Config.fromfile(config_path)
+    except Exception:  # noqa: BLE001 - retry with the plain parser
+        # MMEngine picks the lazy parser when a config references `_base_` as
+        # an object. That path either reports the inheritance-chain error
+        # (ConfigParsingError) or, for configs that read os.environ at import
+        # time, a bare RuntimeError. The non-lazy parser handles both and
+        # reports genuine config errors clearly.
+        return Config.fromfile(config_path, lazy_import=False)
+
+
 if __name__ == '__main__':
     args, _ = parse_args()
-    cfg = Config.fromfile(args.config)
+    cfg = _load_config(args.config)
     if args.cfg_options is not None:
         cfg.merge_from_dict(args.cfg_options)
     _configure_robotwin_devices(cfg)
