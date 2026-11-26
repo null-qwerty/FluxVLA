@@ -128,7 +128,8 @@ class ParquetDatasetV3(ParquetDataset):
                  window_start_idx: int = 1,
                  frame_window_size: int = 1,
                  frame_sample_stride: int = 1,
-                 expose_index: bool = False) -> None:
+                 expose_index: bool = False,
+                 supervise_terminal_padding: bool = False) -> None:
         """Initialize a parquet dataset backed by LeRobot v3 metadata.
 
         Args:
@@ -151,6 +152,11 @@ class ParquetDatasetV3(ParquetDataset):
                 frames should span a longer temporal window.
             expose_index (bool): Whether to expose the concatenated row index
                 to transforms for offline sample weighting.
+            supervise_terminal_padding (bool): Whether repeated final actions
+                used to pad a window past the episode or dataset end remain
+                valid in the loss mask, as in ``ParquetDataset``. Padding
+                that follows an ``'empty'`` task step is never supervised.
+                Defaults to False for backward compatibility.
         """
         Dataset.__init__(self)
         self.action_window_size = action_window_size
@@ -211,6 +217,7 @@ class ParquetDatasetV3(ParquetDataset):
         self.frame_window_size = frame_window_size
         self.frame_sample_stride = frame_sample_stride
         self.expose_index = expose_index
+        self.supervise_terminal_padding = supervise_terminal_padding
         for transform in transforms:
             self.transforms.append(build_transform_from_cfg(transform))
 
@@ -303,7 +310,7 @@ class ParquetDatasetV3(ParquetDataset):
                 else:
                     actions.append(self.dataset[future_idx][self.action_key])
                 action_masks.append(1)
-            elif not future_in_range or future_task == 'empty':
+            elif future_task == 'empty':
                 for _ in range(self.action_window_size - len(actions)):
                     actions.append(actions[-1])
                     action_masks.append(0)
@@ -316,7 +323,8 @@ class ParquetDatasetV3(ParquetDataset):
                     actions.append(actions[-1])
                 else:
                     actions.append(data[self.action_key])
-                action_masks.append(0)
+                action_masks.append(
+                    1 if self.supervise_terminal_padding else 0)
             window_idx += 1
 
         if self.frame_window_size > 1:

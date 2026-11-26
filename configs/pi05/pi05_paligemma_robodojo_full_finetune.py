@@ -37,7 +37,16 @@ Example:
         --config \
         configs/pi05/pi05_paligemma_robodojo_full_finetune.py \
         --work-dir work_dirs/pi05_paligemma_robodojo_full_finetune
+
+PI05_CHECKPOINT and PI05_TOKENIZER override the repository-relative paths of
+the PI0.5 base weights and tokenizer.
 """
+
+import os
+
+_PI05_CHECKPOINT = os.environ.get('PI05_CHECKPOINT',
+                                  './checkpoints/pi05_base/model.safetensors')
+_PI05_TOKENIZER = os.environ.get('PI05_TOKENIZER', 'checkpoints/pi05_base')
 
 _ROBODOJO_DELTA_MASK = [True] * 6 + [False] + [True] * 6 + [False]
 _ROBODOJO_GENERALIZATION_BASE_TASKS = ('stack_bowls', 'push_T',
@@ -255,8 +264,7 @@ model = dict(
         vocab_size=257152),
     freeze_llm_backbone=False,
     freeze_vision_backbone=False,
-    pretrained_name_or_path=  # noqa: E251
-    './checkpoints/pi05_base/model.safetensors',  # noqa: E501
+    pretrained_name_or_path=_PI05_CHECKPOINT,
     name_mapping={
         'llm_backbone': 'paligemma_with_expert.paligemma.model.language_model',
         'vision_backbone.vision':
@@ -350,8 +358,7 @@ train_dataloader = dict(
                         max_len=200,
                         tokenizer=dict(
                             type='PretrainedTokenizer',
-                            model_path=  # noqa: E251
-                            'checkpoints/pi05_base',
+                            model_path=_PI05_TOKENIZER,
                             # special_tokens={'pad_token': '<PAD>'}
                         )),
                     # OpenPI first performs PIL resize-with-pad, normalizes to
@@ -411,8 +418,7 @@ runner = dict(
     sampler=None,
     tokenizer=dict(
         type='PretrainedTokenizer',
-        model_path=  # noqa: E251
-        'checkpoints/pi05_base',
+        model_path=_PI05_TOKENIZER,
         # special_tokens={'pad_token': '<PAD>'}
     ),
     metric=dict(
@@ -421,7 +427,8 @@ runner = dict(
         run_dir='work_dirs',
         window_size=1),
     lr_scheduler=dict(
-        type='openpi-warmup+cosine-decay',
+        type='linear-warmup+cosine-decay',
+        schedule_style='openpi',
         warmup_steps=1000,
         decay_steps=30000,
         min_lr=2.5e-6,
@@ -463,8 +470,7 @@ eval = dict(
                 type='ProcessPrompts',
                 max_len=200,
                 tokenizer=dict(
-                    type='PretrainedTokenizer',
-                    model_path='checkpoints/pi05_base')),
+                    type='PretrainedTokenizer', model_path=_PI05_TOKENIZER)),
             dict(
                 type='TransformImage',
                 image_resize_strategy='letterbox',
